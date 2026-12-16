@@ -17,6 +17,10 @@ let user,
   original;
 const form = $("editor");
 const fields = form.elements;
+let queue = [];
+let position = 0;
+let opening = false;
+const submit = form.querySelector("button.button");
 rooms.forEach((room) => fields.room.add(new Option(room)));
 function list() {
   const visible = Object.values(items)
@@ -30,14 +34,18 @@ function list() {
       )
       .join("") || "কোনো নকশা পাওয়া যায়নি।";
 }
-async function refresh() {
-  items = await records();
-  list();
-}
-async function edit(id) {
+async function edit(id, file) {
+  if (opening || !user) return;
+  opening = true;
+  const owner = user;
   try {
     const current = await readVersion(id);
-    if (current.data?.deleted || (!items[id] && current.data))
+    if (user !== owner) return;
+    if (
+      current.data?.deleted ||
+      (!items[id] && current.data) ||
+      (!current.data && items[id] && !base[id])
+    )
       throw Error("তথ্য বদলেছে। আবার লোড করুন।");
     editId = id;
     version = current.tag;
@@ -52,11 +60,58 @@ async function edit(id) {
     $("preview").hidden = !original.name;
     if (original.name) $("preview").src = photo(original);
     $("feedback").textContent = "";
-    $("edit").showModal();
+    $("progress").hidden = $("skip").hidden = !file;
+    $("cancel").textContent = file ? "বাকি ছবিগুলো বাদ দিন" : "ফিরে যান";
+    submit.textContent =
+      file && position + 1 < queue.length
+        ? "প্রকাশ করে পরের ছবি দেখুন"
+        : "প্রকাশ করুন";
+    if (file) {
+      $("progress").textContent =
+        `ছবি ${position + 1} / ${queue.length} · ${file.name}`;
+      fields.title.value = file.name
+        .replace(/\.[^.]+$/, "")
+        .replace(/[-_]+/g, " ")
+        .slice(0, 90);
+      const transfer = new DataTransfer();
+      transfer.items.add(file);
+      fields.image.files = transfer.files;
+      fields.image.onchange();
+    }
+    if (!$("edit").open) $("edit").showModal();
+    $("edit").scrollTop = 0;
+    fields.title.focus();
   } catch {
-    status("সম্পাদনার জন্য ডেটা পাওয়া যায়নি। আবার চেষ্টা করুন।");
+    queue = [];
+    $("edit").close();
+    status("তথ্য লোড হয়নি। বাকি ছবি আবার বাছুন অথবা পেজ রিলোড করুন।");
+  } finally {
+    opening = false;
   }
 }
+$("batch").onchange = () => {
+  if (opening) return;
+  queue = Array.from($("batch").files);
+  $("batch").value = "";
+  position = 0;
+  if (queue.length) edit(Date.now(), queue[0]);
+};
+$("edit").onclose = () => {
+  queue = [];
+};
+async function advance() {
+  position++;
+  if (position < queue.length) {
+    $("edit").oncancel = (event) => event.preventDefault();
+    fields.controls.disabled = true;
+    await edit(Math.max(Date.now(), editId + 1), queue[position]);
+    fields.controls.disabled = false;
+    $("edit").oncancel = null;
+  } else {
+    $("edit").close();
+  }
+}
+$("skip").onclick = advance;
 $("filter").oninput = list;
 $("inventory").onclick = (e) => {
   if (e.target.dataset.edit) edit(Number(e.target.dataset.edit));
@@ -65,6 +120,9 @@ $("add").onclick = () => edit(Date.now());
 $("cancel").onclick = () => $("edit").close();
 fields.image.onchange = async () => {
   const file = fields.image.files[0];
+  $("feedback").textContent = "";
+  $("preview").hidden = !original.name;
+  if (original.name) $("preview").src = photo(original);
   if (!file) return;
   try {
     const image = await compress(file);
@@ -73,7 +131,7 @@ fields.image.onchange = async () => {
       $("preview").hidden = false;
     }
   } catch (err) {
-    $("feedback").textContent = err.message;
+    if (file === fields.image.files[0]) $("feedback").textContent = err.message;
   }
 };
 form.onsubmit = async (e) => {
@@ -85,7 +143,8 @@ form.onsubmit = async (e) => {
   )
     return;
   const id = editId,
-    tag = version;
+    tag = version,
+    owner = user;
   $("edit").oncancel = (e) => e.preventDefault();
   fields.controls.disabled = true;
   try {
@@ -106,18 +165,22 @@ form.onsubmit = async (e) => {
       if (!data.name) throw Error("নাম লিখুন।");
       if (image) data.photo = image;
     }
-    await saveRecord(user, id, tag, data);
-    $("edit").close();
+    if (owner !== user) throw Error("আবার লগইন করুন।");
+    await saveRecord(owner, id, tag, data);
+    if (owner !== user) return;
+    if (remove) delete items[id];
+    else items[id] = { ...base[id], ...data, id };
+    list();
     status(remove ? "মুছে ফেলা হয়েছে।" : "প্রকাশিত হয়েছে।");
-    await refresh();
+    await advance();
   } catch (err) {
     if ($("edit").open) $("feedback").textContent = err.message;
-    else status("তালিকা রিলোড করুন।");
   } finally {
     fields.controls.disabled = false;
     $("edit").oncancel = null;
   }
 };
+$("retry").onclick = () => location.reload();
 async function start() {
   const sdk = "https://www.gstatic.com/firebasejs/11.10.0/";
   const [{ initializeApp }, auth, config] = await Promise.all([
@@ -133,26 +196,50 @@ async function start() {
     try {
       await auth.signInWithPopup(session, provider);
     } catch (e) {
-      status("লগইন হয়নি। " + e.code);
+      const messages = {
+        "auth/popup-blocked": "ব্রাউজারে পপ-আপ চালু করে আবার লগইন করুন।",
+        "auth/popup-closed-by-user":
+          "লগইন শেষ হয়নি। আবার Google অ্যাকাউন্ট বাছুন।",
+        "auth/unauthorized-domain":
+          "Firebase Authentication-এ এই ডোমেইনের অনুমতি দিন।",
+        "auth/operation-not-allowed":
+          "Firebase Authentication-এ Google লগইন চালু করুন।",
+      };
+      status(
+        messages[e.code] || "লগইন হয়নি। আবার চেষ্টা করুন। " + (e.code || ""),
+      );
     }
   };
   $("logout").onclick = () => auth.signOut(session);
   auth.onAuthStateChanged(session, async (current) => {
     user = current;
+    items = {};
+    $("inventory").replaceChildren();
+    $("retry").hidden = true;
     $("login").hidden = !!user;
     $("logout").hidden = !user;
     $("manage").hidden = true;
     $("edit").close();
     if (!user) return status("মালিকের Google অ্যাকাউন্ট দিয়ে প্রবেশ করুন।");
     if (!user.emailVerified || user.email !== "islamzunaed120@gmail.com")
-      return status("এই অ্যাকাউন্টের অনুমতি নেই।");
+      return status(
+        "এই অ্যাকাউন্টের অনুমতি নেই। লগআউট করে মালিকের Google অ্যাকাউন্ট বাছুন।",
+      );
     try {
-      await refresh();
+      const loaded = await records();
+      if (user !== current) return;
+      items = loaded;
+      list();
       $("manage").hidden = false;
       status("আপনার পণ্য ও প্রকল্প");
     } catch {
+      if (user !== current) return;
+      $("retry").hidden = false;
       status("ডেটাবেস সংযোগ পাওয়া যায়নি।");
     }
   });
 }
-start().catch(() => status("Firebase সংযোগ চালু হয়নি।"));
+start().catch(() => {
+  $("retry").hidden = false;
+  status("Firebase সংযোগ চালু হয়নি। ইন্টারনেট সংযোগ যাচাই করুন।");
+});

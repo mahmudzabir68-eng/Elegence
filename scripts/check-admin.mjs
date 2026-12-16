@@ -1,7 +1,11 @@
 import { chromium } from "@playwright/test";
 import { strict as assert } from "node:assert";
 import { existsSync } from "node:fs";
-const browser = await chromium.launch({ channel: "chrome" });
+const browser = await chromium.launch(
+  process.env.CHROMIUM_PATH
+    ? { executablePath: process.env.CHROMIUM_PATH }
+    : { channel: "chrome" },
+);
 try {
   const page = await browser.newPage({ baseURL: "https://elegence.web.app" });
   page.setDefaultTimeout(6000);
@@ -69,6 +73,27 @@ try {
   await page.click("#delete");
   await page.waitForSelector("#edit", { state: "hidden" });
   assert.equal(Object.keys(data).length, 0);
+  await page.setViewportSize({ width: 360, height: 800 });
+  await page.setInputFiles("#batch", [
+    "public/design-0.webp",
+    "public/design-1.webp",
+    "public/design-4.webp",
+  ]);
+  await page.waitForSelector("#preview");
+  assert.equal(await page.inputValue("[name=title]"), "design 0");
+  await page.fill("[name=title]", "বোর্ডের টেবিল");
+  await page.click("button.button[type=submit]");
+  await page.getByText(/2 \/ 3/).waitFor();
+  await page.click("#skip");
+  await page.getByText(/3 \/ 3/).waitFor();
+  assert.equal(await page.inputValue("[name=title]"), "design 4");
+  await page.click("button.button[type=submit]");
+  await page.waitForSelector("#edit", { state: "hidden" });
+  assert.deepEqual(
+    Object.values(data).map((p) => p.name),
+    ["বোর্ডের টেবিল", "design 4"],
+  );
+  assert.notEqual(...Object.values(data).map((p) => p.photo));
   assert.deepEqual(errors, []);
   console.log("Mock Firebase CRUD and image upload passed");
 } finally {
