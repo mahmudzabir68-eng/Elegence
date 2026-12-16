@@ -1,0 +1,48 @@
+name: Deploy Elegence to Firebase Hosting
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: firebase-hosting-elegence
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build:hosting
+      - name: Check Bengali storefront
+        run: |
+          test -s hosting-bn/index.html
+          test -s hosting-bn/catalogue.html
+          test -s hosting-bn/admin.html
+          test -s hosting-bn/sync.js
+      - name: Check Firebase credentials
+        env:
+          HAS_CREDENTIALS: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_GEN_LANG_CLIENT_0417244052 != '' }}
+        run: |
+          if [ "$HAS_CREDENTIALS" != true ]; then
+            echo "::error::Add FIREBASE_SERVICE_ACCOUNT_GEN_LANG_CLIENT_0417244052 to repository Actions secrets, then rerun this job."
+            exit 1
+          fi
+      - uses: google-github-actions/auth@v3
+        with:
+          credentials_json: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_GEN_LANG_CLIENT_0417244052 }}
+      - name: Publish elegence.web.app
+        run: node_modules/.bin/firebase deploy --only hosting:elegence --project gen-lang-client-0417244052 --non-interactive
