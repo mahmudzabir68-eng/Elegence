@@ -1,0 +1,21 @@
+const cuts=[0,113,151,199,262,329,391,458]
+const ids=['57','m5','43','9','29','m5','m17','57']
+function scene(i,t){
+ const p=t*25/((cuts[i+1]||600)-cuts[i])
+ cover(art[ids[i]],0,0,W,H,1.012+.08*(i%2?p:1-p),[.49,.48,.55,.5,.38,.65,.54,.49][i]+.07*(p-.5))
+ if(i===7){
+  box(0,0,W,H,'rgba(31,19,10,.69)')
+  label('Elegence','E',168,540,H*.45,paper,'center')
+  box(425,H*.45+55,230,3,brass)
+  label('WhatsApp','D',46,540,H*.45+152,paper,'center')
+  label('01324 679 931','D',96,540,H*.45+261,paper,'center')
+  label('elegence.web.app','D',44,540,H*.45+360,paper,'center')
+ }else{
+  c.save()
+  c.shadowColor='rgba(30,15,8,.86)';c.shadowBlur=12;c.shadowOffsetY=2
+  for(let j=0;j<2;j++)label('Elegence','E',88,540,tall?300:152,paper,'center')
+  c.restore()
+ }
+}
+async function main(){
+ for(const id of ids)art[id]??=await loadImage('public/design-'+id+'.webp')

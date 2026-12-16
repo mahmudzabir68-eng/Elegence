@@ -1,0 +1,35 @@
+{
+  "rules": {
+    "elegence": {
+      ".read": true,
+      "$key": {
+        ".write": "auth != null && auth.token.email_verified == true && auth.token.email == 'islamzunaed120@gmail.com' && auth.token.firebase.sign_in_provider == 'google.com' && $key.matches(/^p[0-9]{1,15}$/)",
+        ".validate": "(newData.child('deleted').val() == true && !newData.hasChild('name')) || (!newData.hasChild('deleted') && newData.hasChildren(['name','room','material','description','type']) && ($key.matches(/^p([0-9]|[1-3][0-9]|4[01])$/) || newData.hasChild('photo')))",
+        "name": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 90"
+        },
+        "room": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 9 && newData.val() % 1 == 0"
+        },
+        "type": {
+          ".validate": "newData.val() == 'product' || newData.val() == 'interior'"
+        },
+        "material": {
+          ".validate": "newData.isString() && newData.val().length <= 70"
+        },
+        "description": {
+          ".validate": "newData.isString() && newData.val().length <= 600"
+        },
+        "photo": {
+          ".validate": "newData.isString() && newData.val().length < 300000 && newData.val().beginsWith('data:image/webp;base64,')"
+        },
+        "deleted": {
+          ".validate": "newData.val() == true"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    }
+  }
+}

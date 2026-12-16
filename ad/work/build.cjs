@@ -1,0 +1,5 @@
+const fs=require('fs')
+const src=fs.readFileSync('ad/render.cjs','utf8')
+let head=src.slice(0,src.indexOf('function scene'))
+let tail=src.slice(src.indexOf(' const proc=spawn')).replace(/'-f','s16le'.*?music.pcm'/,"'-i','ad/work/mixed.wav'").replace('Elegence-','Elegence-Voice-').replace('f<525','f<600').replace('const i=Math.floor(f/75),n=f%75','const i=cuts.findLastIndex(a=>a<=f),n=f-cuts[i]').replace('n<9','n<12').replace('n/9','n/12')
+fs.writeFileSync('ad/commercial.cjs',head+fs.readFileSync('ad/work/scene.txt','utf8')+'\n'+tail)
